@@ -80,7 +80,7 @@ Markdown extensions :
 | Syntax                                       | Shows                                                       |
 |----------------------------------------------|-------------------------------------------------------------|
 | ` ```scala ` , ` ```scala [2-4] `            | highlighted code (highlight.js, its 192 languages), lines   |
-| ` ```mermaid `                               | mermaid diagrams                                            |
+| ` ```mermaid `                               | mermaid diagrams, crowded xychart x labels turned 45° or 90°|
 | `$inline$`, `$$display$$`, ` ```math `       | maths (KaTeX)                                               |
 | ` ```svg ` or inline `<svg>`                 | SVG pictures                                                |
 | ` ```terminal title `                        | a terminal window, `$ ` and `# ` prompts highlighted        |

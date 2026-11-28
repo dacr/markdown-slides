@@ -418,6 +418,23 @@ export function renderInto(element, markdown, context) {
 
 let diagramCount = 0;
 
+/**
+ * Turns the x axis labels of a vertical xychart once they no longer fit side by side : at 45° while their bands
+ * leave room for a slanted line of text, upright otherwise. Estimated from mermaid's defaults (700px wide, 14px
+ * labels), before rendering.
+ */
+function xyChartConfig(source) {
+  if (!/^\s*xychart(-beta)?\s*$/m.test(source) || /^\s*xychart(-beta)?\s+horizontal/m.test(source)) return null;
+  const axis = source.match(/^\s*x-axis\b[^\[\n]*\[([^\]\n]*)\]/m);
+  if (!axis) return null;
+  const labels = axis[1].match(/"[^"]*"|[^,\s][^,]*/g)?.map(label => label.trim().replace(/^"|"$/g, '')) || [];
+  if (labels.length < 2) return null;
+  const band = 600 / labels.length;
+  const widest = Math.max(...labels.map(label => label.length)) * 14 * 0.6 + 6;
+  if (widest <= band) return null;
+  return { xyChart: { xAxis: { labelRotation: band * Math.SQRT1_2 >= 14 ? -45 : -90 } } };
+}
+
 /** Draws the mermaid diagrams of an element : mermaid measures text, the element must be displayed. */
 export async function drawDiagrams(element) {
   const pending = [...element.querySelectorAll('pre.mermaid:not([data-processed])')];
@@ -427,7 +444,9 @@ export async function drawDiagrams(element) {
   for (const pre of pending) {
     const source = pre.textContent;
     try {
-      const { svg } = await mermaid.render(`mermaid-${Date.now()}-${diagramCount++}`, source);
+      const config = /^\s*%%\{\s*init/.test(source) ? null : xyChartConfig(source);
+      const configured = config ? `%%{init: ${JSON.stringify(config)}}%%\n${source}` : source;
+      const { svg } = await mermaid.render(`mermaid-${Date.now()}-${diagramCount++}`, configured);
       pre.innerHTML = svg;
       pre.setAttribute('data-processed', 'true');
     } catch (e) {
