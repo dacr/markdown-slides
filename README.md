@@ -58,6 +58,26 @@ Every setting of [application.conf](src/main/resources/application.conf) can be 
 | `MARKDOWN_SLIDES_EMBEDDINGS_USERNAME`     |                                          | basic authentication, used instead of the API key when given        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD`     |                                          | its password                                                        |
 
+## NixOS service
+
+The flake builds the application (`nix build`) and provides a NixOS module :
+
+```nix
+imports = [ inputs.markdown-slides.nixosModules.default ];
+services.markdown-slides = {
+  enable = true;
+  user = "me";                         # it reads the presentation directories
+  sources = [ "/home/me/slides" ];
+  host = "0.0.0.0";                    # participants follow from their own devices
+  openFirewall = true;
+};
+```
+
+Chromium draws the thumbnails, the data is kept in `/var/lib/markdown-slides`, and the secrets
+(`MARKDOWN_SLIDES_EMBEDDINGS_API_KEY`...) are read from `environmentFile`. The libraries of the build are fetched once
+with a fixed hash : after a change of `build.mill`, `nix build .#deps` prints the new `outputHash` to set in
+[flake.nix](flake.nix).
+
 ## Presentations
 
 The [sample presentation](examples/2026-10-29-markdown-slides/index.md) shows every feature below : run it with
