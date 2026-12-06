@@ -70,7 +70,7 @@ function card(presentation) {
   body.innerHTML = `
     <h3><a href="${playUrl(deck.id)}">${escapeHtml(deck.title)}</a></h3>
     ${deck.subtitle ? `<p class="subtitle" title="${escapeHtml(deck.subtitle)}">${escapeHtml(deck.subtitle)}</p>` : ''}
-    <p class="meta"><time datetime="${escapeHtml(deck.date || deck.sortKey)}">${escapeHtml(when)}</time><span>${deck.slideCount} slides</span>${deck.directory ? `<span class="path" title="${escapeHtml(deck.source + '/' + deck.path)}">${escapeHtml(deck.directory)}</span>` : ''}</p>`;
+    <p class="meta">${deck.hidden ? '<span class="hidden-mark" title="Its directory holds a .hidden file">hidden</span>' : ''}<time datetime="${escapeHtml(deck.date || deck.sortKey)}">${escapeHtml(when)}</time><span>${deck.slideCount} slides</span>${deck.directory ? `<span class="path" title="${escapeHtml(deck.source + '/' + deck.path)}">${escapeHtml(deck.directory)}</span>` : ''}</p>`;
   if (presentation.others.length) {
     const chapters = document.createElement('p');
     chapters.className = 'chapters';
@@ -124,7 +124,7 @@ function renderLibrary() {
     const list = document.createElement('ol');
     list.className = 'grid';
     presentations.forEach(p => {
-      const version = [p.main.thumbnail, p.main.title, p.main.subtitle, p.main.slideCount, p.others.map(o => o.id).join(',')].join('|');
+      const version = [p.main.thumbnail, p.main.title, p.main.subtitle, p.main.slideCount, p.main.hidden, p.others.map(o => o.id).join(',')].join('|');
       const reused = existing.get(p.key + '|' + version);
       const element = reused || card(p);
       element.dataset.version = version;
@@ -154,8 +154,16 @@ function renderLive() {
   }).join('')}</ul>`;
 }
 
+function renderHidden() {
+  const button = document.getElementById('hidden-button');
+  button.setAttribute('aria-pressed', String(catalog.unhidden));
+  button.title = catalog.unhidden ? 'Hide the hidden presentations again' : 'Show the hidden presentations';
+  document.getElementById('hidden-text').textContent = catalog.unhidden ? 'Hide again' : 'Hidden';
+}
+
 async function refresh() {
   catalog = await api('/api/catalog');
+  renderHidden();
   renderSources();
   renderLibrary();
   renderLive();
@@ -290,6 +298,36 @@ document.getElementById('join-button').onclick = () => { document.getElementById
 joinDialog.addEventListener('close', () => {
   const code = document.getElementById('join-code').value.trim().toLowerCase();
   if (joinDialog.returnValue === 'join' && code) window.location = `/live/${encodeURIComponent(code)}`;
+});
+
+// hidden presentations : the PIN code gives this browser a cookie showing them, in the library and the search
+const unhideDialog = document.getElementById('unhide-dialog');
+const unhideError = document.getElementById('unhide-error');
+async function hiddenChanged() {
+  await refresh();
+  if (lastQuery) await runSearch(lastQuery);
+}
+document.getElementById('hidden-button').onclick = async () => {
+  if (catalog.unhidden) {
+    try { await api('/api/hide', { method: 'POST' }); await hiddenChanged(); } catch (e) { toast(e.message, 'error'); }
+    return;
+  }
+  document.getElementById('unhide-pin').value = '';
+  unhideError.hidden = true;
+  unhideDialog.showModal();
+};
+document.getElementById('unhide-form').addEventListener('submit', async event => {
+  if (event.submitter?.value !== 'unhide') return;
+  event.preventDefault();
+  try {
+    await api('/api/unhide', { method: 'POST', body: { pin: document.getElementById('unhide-pin').value } });
+    unhideDialog.close();
+    await hiddenChanged();
+  } catch (e) {
+    unhideError.textContent = e.message;
+    unhideError.hidden = false;
+    document.getElementById('unhide-pin').select();
+  }
 });
 
 const statusDialog = document.getElementById('status-dialog');

@@ -156,15 +156,52 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
   private def summaryOf(deck: Deck): Task[DeckSummary] =
     ZIO.attemptBlocking(deck.thumbnailKey.isDefined && Files.exists(renderer.thumbnailFile(deck.id))).map(drawn => Views.summary(deck, drawn))
 
-  private def roomViews: Task[List[RoomView]] =
-    live.list.flatMap(rooms => ZIO.foreach(rooms)(room => store.deck(room.deckId).map(deck => RoomView(room.id, room.deckId, deck.map(_.title).getOrElse(room.deckId), room.state, room.followers, room.startedAt))))
+  /** The live presentations of hidden decks are only listed once unhidden : participants join them with their code. */
+  private def roomViews(unhidden: Boolean): Task[List[RoomView]] =
+    live.list.flatMap { rooms =>
+      ZIO
+        .foreach(rooms)(room => store.deck(room.deckId).map(deck => (deck, RoomView(room.id, room.deckId, deck.map(_.title).getOrElse(room.deckId), room.state, room.followers, room.startedAt))))
+        .map(_.collect { case (deck, view) if unhidden || !deck.exists(_.hidden) => view })
+    }
 
-  private def catalog: Task[Response] =
+  private def catalog(request: Request): Task[Response] = {
+    val shown = unhidden(request)
     for {
       decks     <- store.allDecks
-      summaries <- ZIO.foreach(decks.toList)(deck => summaryOf(deck))
-      rooms     <- roomViews
-    } yield json(Catalog(Views.presentations(summaries), rooms, pipeline.roots.map(_.name)))
+      summaries <- ZIO.foreach(decks.toList.filter(deck => shown || !deck.hidden))(deck => summaryOf(deck))
+      rooms     <- roomViews(shown)
+    } yield json(Catalog(Views.presentations(summaries), rooms, pipeline.roots.map(_.name), shown))
+  }
+
+  // ==================================================================================================================
+  // Hidden presentations : a browser given the PIN code gets a cookie showing them
+
+  private val UnhideCookie = "markdown-slides-unhidden"
+
+  /** The cookie value : changing the PIN code hides them again from every browser. */
+  private val unhideToken: String = {
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(s"markdown-slides-unhide:${config.unhidePin}".getBytes(StandardCharsets.UTF_8))
+    digest.map(b => f"$b%02x").mkString
+  }
+
+  private def sameText(a: String, b: String): Boolean =
+    java.security.MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8))
+
+  private def unhidden(request: Request): Boolean = request.cookie(UnhideCookie).exists(cookie => sameText(cookie.content, unhideToken))
+
+  private def unhideCookie(content: String, maxAge: Option[Duration]): Cookie.Response =
+    Cookie.Response(UnhideCookie, content, path = Some(Path.root), isHttpOnly = true, maxAge = maxAge, sameSite = Some(Cookie.SameSite.Strict))
+
+  /** A wrong PIN code is answered slowly, to make guessing it long. */
+  private def unhide(request: Request): Task[Response] =
+    for {
+      asked <- body[Unhide](request)
+      right  = sameText(asked.pin.trim, config.unhidePin)
+      _     <- ZIO.unless(right)(ZIO.sleep(1.second) *> ZIO.fail(HttpError(Status.Forbidden, "Wrong PIN code")))
+    } yield json(Message("Hidden presentations shown")).addCookie(unhideCookie(unhideToken, None))
+
+  private def hide: UIO[Response] =
+    ZIO.succeed(json(Message("Hidden presentations hidden again")).addCookie(unhideCookie("", Some(Duration.Zero))))
 
   private def clientConfig: Task[Response] =
     for {
@@ -206,7 +243,12 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
 
   private def searchView(request: Request): Task[Response] =
     search
-      .search(param(request, "q").getOrElse(""), param(request, "source").toSet, param(request, "limit").flatMap(_.toIntOption).map(_.max(1).min(200)).getOrElse(40))
+      .search(
+        param(request, "q").getOrElse(""),
+        param(request, "source").toSet,
+        param(request, "limit").flatMap(_.toIntOption).map(_.max(1).min(200)).getOrElse(40),
+        withHidden = unhidden(request)
+      )
       .map(json(_))
 
   private def updateSettings(request: Request): Task[Response] =
@@ -308,7 +350,9 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     Method.GET / "custom.css"                          -> handler((request: Request) => handle(request)(customCss)),
     Method.GET / "files" / trailing                    -> handler((path: Path, request: Request) => handle(request)(sourceFile(path, request))),
     Method.GET / "api" / "config"                      -> handler((request: Request) => handle(request)(clientConfig)),
-    Method.GET / "api" / "catalog"                     -> handler((request: Request) => handle(request)(catalog)),
+    Method.GET / "api" / "catalog"                     -> handler((request: Request) => handle(request)(catalog(request))),
+    Method.POST / "api" / "unhide"                     -> handler((request: Request) => handle(request)(unhide(request))),
+    Method.POST / "api" / "hide"                       -> handler((request: Request) => handle(request)(hide)),
     Method.GET / "api" / "deck"                        -> handler((request: Request) => handle(request)(idParam(request).flatMap(deckView))),
     Method.GET / "api" / "thumbnail"                   -> handler((request: Request) => handle(request)(idParam(request).flatMap(thumbnail))),
     Method.GET / "api" / "pdf"                         -> handler((request: Request) => handle(request)(idParam(request).flatMap(pdf))),
@@ -318,7 +362,7 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     Method.POST / "api" / "scan"                       -> handler((request: Request) => handle(request)(pipeline.scan.map(count => json(Message(s"$count decks changed"))))),
     Method.GET / "api" / "events"                      -> handler((request: Request) => handle(request)(ZIO.succeed(events))),
     Method.GET / "api" / "share"                       -> handler((request: Request) => handle(request)(share)),
-    Method.GET / "api" / "live"                        -> handler((request: Request) => handle(request)(roomViews.map(json(_)))),
+    Method.GET / "api" / "live"                        -> handler((request: Request) => handle(request)(roomViews(unhidden(request)).map(json(_)))),
     Method.GET / "api" / "live" / "room"               -> handler((request: Request) => handle(request)(liveRoom(request))),
     Method.GET / "api" / "live" / "events"             -> handler((request: Request) => handle(request)(liveEvents(request))),
     Method.POST / "api" / "live" / "start"             -> handler((request: Request) => handle(request)(liveStart(request))),

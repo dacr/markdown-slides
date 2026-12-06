@@ -37,7 +37,8 @@ case class DeckSummary(
   base: String,
   assetsStamp: String,
   thumbnail: Option[String],
-  theme: Option[String]
+  theme: Option[String],
+  hidden: Boolean
 )
 
 /** A directory of decks : its main deck (index.md) and the others. */
@@ -45,7 +46,10 @@ case class PresentationView(key: String, source: String, directory: String, titl
 
 case class RoomView(id: String, deckId: String, title: String, state: LiveState, followers: Int, startedAt: Instant)
 
-case class Catalog(presentations: List[PresentationView], live: List[RoomView], sources: List[String])
+/** @param unhidden this browser was given the PIN code : the hidden presentations are listed */
+case class Catalog(presentations: List[PresentationView], live: List[RoomView], sources: List[String], unhidden: Boolean)
+
+case class Unhide(pin: String)
 
 case class ClientConfig(
   slideWidth: Int,
@@ -92,6 +96,7 @@ object Views {
   given JsonValueCodec[LiveMove]        = JsonCodecMaker.make
   given JsonValueCodec[LiveStop]        = JsonCodecMaker.make
   given JsonValueCodec[Message]         = JsonCodecMaker.make
+  given JsonValueCodec[Unhide]          = JsonCodecMaker.make
   given JsonValueCodec[ShareInfo]       = JsonCodecMaker.make(CodecMakerConfig.withTransientEmpty(false))
 
   private def encodePath(path: String): String =
@@ -121,7 +126,8 @@ object Views {
       base = base(deck),
       assetsStamp = deck.assetsStamp,
       thumbnail = deck.thumbnailKey.filter(_ => thumbnail).map(key => s"/api/thumbnail?id=${URLEncoder.encode(deck.id, StandardCharsets.UTF_8)}&k=$key"),
-      theme = deck.frontMatter.get("theme").map(_.stripSuffix(".css").split('/').last)
+      theme = deck.frontMatter.get("theme").map(_.stripSuffix(".css").split('/').last),
+      hidden = deck.hidden
     )
 
   /** The decks grouped by directory, the most recent first ; within a presentation `index.md` first. */

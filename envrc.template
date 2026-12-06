@@ -36,6 +36,11 @@
 #export MARKDOWN_SLIDES_PDF_AUTHOR=""
 
 ## ---------------------------------------------------------------------------------------------------------------------
+## Hidden presentations (a .hidden file saying true in their directory) : the PIN code showing them in a browser
+
+#export MARKDOWN_SLIDES_UNHIDE_PIN="0000"
+
+## ---------------------------------------------------------------------------------------------------------------------
 ## Search by meaning : any OpenAI compatible embeddings server (LocalAI, llama.cpp, vLLM, Ollama...)
 
 #export MARKDOWN_SLIDES_EMBEDDINGS_BASE_URL="http://127.0.0.1:8081"

@@ -175,6 +175,37 @@ button.link {
 
 .sync.offline .dot { background: #cf222e; }
 
+/* hidden presentations : a closed lock, opened once shown */
+.lock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--slate);
+}
+
+.lock svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.lock[aria-pressed="true"] { color: var(--accent-ink); border-color: var(--accent); }
+.lock[aria-pressed="true"] .shackle { transform: translateX(5px) translateY(-1px); }
+
+.hidden-mark {
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  color: var(--accent-ink);
+  font-size: 13px;
+  text-transform: lowercase;
+}
+
+.hint.error { color: #9b1c1c; }
+
 /* ==================================================================================================================
  * Live talks and sources
  */
@@ -580,6 +611,7 @@ dialog.panel textarea {
   .search { order: 3; flex-basis: 100%; max-width: none; }
   .top-actions button { padding: 5px 9px; font-size: 15px; }
   #look-button { display: none; }
+  #hidden-text { display: none; }
   .year { grid-template-columns: 1fr; }
   .year-mark { position: static; flex-direction: row; align-items: baseline; gap: 12px; margin-bottom: 14px; }
   .live, .sources, .results { margin-left: var(--gutter); padding-left: 0; }

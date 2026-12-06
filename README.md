@@ -57,6 +57,7 @@ Every setting of [application.conf](src/main/resources/application.conf) can be 
 | `MARKDOWN_SLIDES_EMBEDDINGS_API_KEY`      |                                          | when the embeddings server needs one                                |
 | `MARKDOWN_SLIDES_EMBEDDINGS_USERNAME`     |                                          | basic authentication, used instead of the API key when given        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD`     |                                          | its password                                                        |
+| `MARKDOWN_SLIDES_UNHIDE_PIN`              | `0000`                                   | PIN code showing the hidden presentations                           |
 
 ## NixOS service
 
@@ -86,6 +87,12 @@ The [sample presentation](examples/2026-10-29-markdown-slides/index.md) shows ev
 As with reveal-md, each markdown file is a deck ; the decks of a directory make a presentation, its `index.md` first,
 the others listed with it. A presentation is dated by its directory name (`2024-02-reveals-md`), the `date:` of its
 front matter, or its first commit.
+
+A `.hidden` file saying `true` in a presentation directory, or in a directory above (the closest `.hidden` wins, so
+`false` shows a directory within a hidden one), hides it : it is left out of the library, the search and the live
+talks list. The lock button of the library asks for the PIN code (`MARKDOWN_SLIDES_UNHIDE_PIN`, `0000` by default) and
+shows them in this browser, marked *hidden*, until *Hide again*. A light protection only : a hidden deck stays
+reachable by its direct link.
 
 - `---` alone on its line : the next slide ; `----` : the next slide below (vertical stacks). Unlike reveal-md, these
   lines are left alone within code blocks. The front matter `separator:` and `verticalSeparator:` change them.

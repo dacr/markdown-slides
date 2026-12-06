@@ -21,6 +21,10 @@
       <kbd aria-hidden="true">/</kbd>
     </form>
     <div class="top-actions">
+      <button id="hidden-button" type="button" class="lock" aria-pressed="false" title="Show the hidden presentations">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path class="shackle" d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+        <span id="hidden-text">Hidden</span>
+      </button>
       <button id="join-button" type="button">Join a live talk</button>
       <button id="look-button" type="button">Look and feel</button>
       <button id="status-button" type="button" class="sync" aria-describedby="sync-text"><span class="dot"></span><span id="sync-text">Connecting</span></button>
@@ -57,6 +61,20 @@
       <div class="dialog-actions">
         <button value="cancel" type="submit" formnovalidate>Cancel</button>
         <button value="join" class="primary" type="submit">Join</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="unhide-dialog" class="panel">
+    <form method="dialog" id="unhide-form">
+      <h2>Hidden presentations</h2>
+      <label for="unhide-pin">PIN code</label>
+      <input id="unhide-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="32">
+      <p class="hint">Presentations whose directory holds a <code>.hidden</code> file saying <code>true</code> are shown, and searched, in this browser until hidden again.</p>
+      <p class="hint error" id="unhide-error" hidden></p>
+      <div class="dialog-actions">
+        <button value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button value="unhide" class="primary" type="submit">Show</button>
       </div>
     </form>
   </dialog>

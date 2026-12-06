@@ -37,6 +37,28 @@ object Sources {
 
   def directoryOf(path: String): String = path.split('/').dropRight(1).mkString("/")
 
+  /** The file hiding a presentation, holding `true` or `false`. */
+  val HiddenFlag = ".hidden"
+
+  /** Whether each directory is hidden : its `.hidden` file, or else the one of the closest directory above holding one, says `true` ; no such file, not hidden. A
+    * `.hidden` saying `false` shows a directory within a hidden one.
+    *
+    * @param directories
+    *   relative to the source root, `""` for the root
+    */
+  def hiddenDirectories(root: Path, directories: Set[String]): Map[String, Boolean] = {
+    val flags = scala.collection.mutable.HashMap.empty[String, Option[Boolean]]
+    def flag(directory: String): Option[Boolean] =
+      flags.getOrElseUpdate(
+        directory, {
+          val file = if (directory.isEmpty) root.resolve(HiddenFlag) else root.resolve(directory).resolve(HiddenFlag)
+          if (Files.isRegularFile(file)) Some(Try(Files.readString(file).trim.equalsIgnoreCase("true")).getOrElse(false)) else None
+        }
+      )
+    def hidden(directory: String): Boolean = flag(directory).getOrElse(directory.nonEmpty && hidden(directoryOf(directory)))
+    directories.map(directory => directory -> hidden(directory)).toMap
+  }
+
   def matchers(excludes: List[String]): List[PathMatcher] =
     excludes.map(_.trim).filter(_.nonEmpty).flatMap(glob => Try(FileSystems.getDefault.getPathMatcher(s"glob:$glob")).toOption)
 

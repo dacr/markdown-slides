@@ -112,7 +112,7 @@ class Pipeline(
     frontMatter.get("date").flatMap(DeckParser.dateOf).orElse(path.split('/').reverseIterator.flatMap(DeckParser.dateOf).nextOption())
 
   /** Reads a new or changed deck ; None when its content did not change. */
-  private def load(source: SourceRoot, file: SourceFile, known: Option[Deck], now: Instant): Task[Option[(Deck, DeckContent)]] =
+  private def load(source: SourceRoot, file: SourceFile, known: Option[Deck], hidden: Boolean, now: Instant): Task[Option[(Deck, DeckContent)]] =
     read(file.absolute).map { markdown =>
       val hash = digest(markdown)
       if (known.exists(deck => deck.contentHash == hash && deck.parserVersion == DeckParser.Version)) None
@@ -141,6 +141,7 @@ class Pipeline(
           thumbnailKey = known.flatMap(_.thumbnailKey),
           embeddingKey = known.flatMap(_.embeddingKey),
           parserVersion = DeckParser.Version,
+          hidden = hidden,
           discoveredAt = known.map(_.discoveredAt).getOrElse(now),
           changedAt = now
         )
@@ -169,9 +170,12 @@ class Pipeline(
       files    <- ZIO.attemptBlocking(Sources.list(source.path, Sources.matchers(config.excludePatterns)))
       known    <- store.decksOf(source.name).map(_.map(deck => deck.path -> deck).toMap)
       markdown  = files.filter(_.isMarkdown)
+      hiddenOf <- ZIO.attemptBlocking(Sources.hiddenDirectories(source.path, markdown.map(_.directory).toSet))
       changed   = markdown.filter(file => known.get(file.path).forall(deck => deck.size != file.size || deck.lastModified != file.lastModified || deck.parserVersion != DeckParser.Version))
       loaded   <- ZIO.foreach(changed) { file =>
-                    load(source, file, known.get(file.path), now).map(file -> _).catchAll(err => fail(s"Unable to read ${file.absolute}")(err).as(file -> None))
+                    load(source, file, known.get(file.path), hiddenOf.getOrElse(file.directory, false), now)
+                      .map(file -> _)
+                      .catchAll(err => fail(s"Unable to read ${file.absolute}")(err).as(file -> None))
                   }
       updated  <- ZIO.foreach(loaded) {
                     case (_, Some((deck, content))) =>
@@ -207,7 +211,10 @@ class Pipeline(
       _        <- ZIO.foreachDiscard(redated) { deck =>
                     store.saveDeck(deck.copy(date = dateOf(deck.frontMatter, deck.path))) *> publish(AppEvent("deck-changed", Some(deck.id), Some(deck.contentHash)))
                   }
-    } yield updated.sum + removed.size
+      // a .hidden file added, changed or removed
+      rehidden  = current.filter(deck => deck.hidden != hiddenOf.getOrElse(deck.directory, false))
+      _        <- ZIO.foreachDiscard(rehidden)(deck => store.updateDeck(deck.id)(_.copy(hidden = hiddenOf.getOrElse(deck.directory, false))))
+    } yield updated.sum + removed.size + rehidden.size
 
   /** Theme files changed : the views reload them, the thumbnails are drawn again. */
   private def scanThemes: UIO[Unit] =

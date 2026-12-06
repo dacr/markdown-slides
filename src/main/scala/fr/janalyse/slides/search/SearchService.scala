@@ -28,11 +28,14 @@ class SearchService(store: Store, words: WordIndex, embeddings: Embeddings) {
 
   import SearchService.*
 
-  def search(query: String, sources: Set[String], limit: Int): Task[SearchResults] =
+  /** @param withHidden the hidden decks are searched too, once unhidden with the PIN code */
+  def search(query: String, sources: Set[String], limit: Int, withHidden: Boolean = false): Task[SearchResults] =
     for {
-      lexical  <- words.search(query, sources, 200)
+      hidden   <- if (withHidden) ZIO.succeed(Set.empty[String]) else store.allDecks.map(_.filter(_.hidden).map(_.id).toSet)
+      found    <- words.search(query, sources, 200)
+      lexical   = found.copy(_1 = found._1.filterNot(hit => hidden.contains(hit.deckId)))
       semantic <- embeddings.search(query, 100).map(closest).catchAll(err => ZIO.logDebug(s"Search by meaning unavailable : ${err.getMessage}").as(Nil))
-      inSource  = semantic.filter(hit => sources.isEmpty || sources.exists(source => hit.deckId.startsWith(s"$source:")))
+      inSource  = semantic.filter(hit => (sources.isEmpty || sources.exists(source => hit.deckId.startsWith(s"$source:"))) && !hidden.contains(hit.deckId))
       fused     = fuse(List(lexical._1.map(_.key) -> WordsWeight, inSource.map(_.key) -> MeaningWeight))
       byWords   = lexical._1.map(_.key).toSet
       byMeaning = inSource.map(_.key).toSet

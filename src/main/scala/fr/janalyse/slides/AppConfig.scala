@@ -52,8 +52,12 @@ case class AppConfig(
   slideHeight: Int,
   browser: String,
   pdfAuthor: String,
+  unhidePinVariable: String,
   embeddings: EmbeddingsConfig
 ) {
+  /** The PIN code showing the hidden presentations, read from the environment variable named by the configuration. */
+  def unhidePin: String = EmbeddingsConfig.secret(unhidePinVariable).getOrElse(AppConfig.DefaultUnhidePin)
+
   def dataPath: Path       = AppConfig.expand(dataDirectory)
   def thumbnailsPath: Path = dataPath.resolve("thumbnails")
   def exportsPath: Path    = dataPath.resolve("exports")
@@ -74,6 +78,8 @@ case class AppConfig(
 }
 
 object AppConfig {
+  val DefaultUnhidePin = "0000"
+
   def items(text: String): List[String] = text.split(",").map(_.trim).filter(_.nonEmpty).toList
 
   def expand(path: String): Path = Paths.get(path.replaceFirst("^~", java.lang.System.getProperty("user.home"))).toAbsolutePath.normalize()

@@ -43,6 +43,32 @@ object SourcesSpec extends ZIOSpecDefault {
     },
     test("outside of git there is no history") {
       ZIO.scoped(tree.flatMap(root => ZIO.attemptBlocking(Sources.history(root, None)).map(update => assertTrue(update.isEmpty))))
+    },
+    test("a .hidden file saying true hides its directory and the ones below, the closest one wins, none or a directory named .hidden hides nothing") {
+      ZIO.scoped {
+        tree.flatMap { root =>
+          ZIO.attemptBlocking {
+            write(root, "private/.hidden", " TRUE\n")
+            write(root, "private/2024-talk/index.md", "# Private")
+            write(root, "private/public-talk/.hidden", "false")
+            write(root, "private/public-talk/index.md", "# Public")
+            write(root, "2024-03-other/.hidden", "nonsense")
+            write(root, "2024-03-other/index.md", "# Other")
+            Sources.hiddenDirectories(root, Set("", "2024-02-talk", "private", "private/2024-talk", "private/public-talk", "2024-03-other"))
+          }.map { hidden =>
+            assertTrue(
+              hidden == Map(
+                ""                    -> false,
+                "2024-02-talk"        -> false,
+                "private"             -> true,
+                "private/2024-talk"   -> true,
+                "private/public-talk" -> false,
+                "2024-03-other"       -> false
+              )
+            )
+          }
+        }
+      }
     }
   )
 }

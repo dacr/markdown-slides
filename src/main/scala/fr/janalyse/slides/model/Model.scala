@@ -42,6 +42,9 @@ case class Slide(h: Int, v: Int, markdown: String, notes: String, attributes: St
   *   what the stored embeddings were computed from, None without embeddings
   * @param parserVersion
   *   the version of the parser which read it : a newer parser reads it again
+  * @param hidden
+  *   its directory, or the closest one above holding a `.hidden` file, says `true` : left out of the library and the
+  *   search until unhidden with the PIN code
   */
 case class Deck(
   id: String,
@@ -63,6 +66,7 @@ case class Deck(
   thumbnailKey: Option[String] = None,
   embeddingKey: Option[String] = None,
   parserVersion: Int = 0,
+  hidden: Boolean = false,
   discoveredAt: Instant,
   changedAt: Instant
 ) derives LMDBCodecJson {
