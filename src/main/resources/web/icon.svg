@@ -1,1 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect x="6" y="12" width="52" height="38" rx="4" fill="#1c2430"/><rect x="12" y="18" width="40" height="5" rx="1" fill="#ff6501"/><rect x="12" y="28" width="28" height="3" rx="1" fill="#e9edf1"/><rect x="12" y="35" width="22" height="3" rx="1" fill="#e9edf1"/><rect x="29" y="50" width="6" height="6" fill="#1c2430"/><rect x="20" y="55" width="24" height="3" rx="1.5" fill="#1c2430"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- the icon family of the Thorgal and lanfeust services: deep orange background -->
+  <rect width="64" height="64" rx="14" fill="#7a3510"/>
+  <!-- the stand -->
+  <path d="M32 44v6M32 50l-9 7M32 50l9 7" fill="none" stroke="#ffdcc2" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the slide: its title and two lines of text -->
+  <rect x="7" y="9" width="50" height="35" rx="3.5" fill="#ffdcc2" stroke="#c4642a" stroke-width="2"/>
+  <rect x="30" y="17" width="20" height="3.6" rx="1.8" fill="#c4642a"/>
+  <path d="M13 31h31M13 37h22" fill="none" stroke="#c4642a" stroke-width="2.4" stroke-linecap="round"/>
+  <!-- the gold accent: the markdown heading mark -->
+  <rect x="12" y="13.5" width="14" height="12" rx="2.5" fill="#ffc21a" stroke="#7a3510" stroke-width="2.4"/>
+  <path d="M17 16.5l-1 6M21.5 16.5l-1 6M15 18h8M14.5 21h8" fill="none" stroke="#7a3510" stroke-width="1.6" stroke-linecap="round"/>
+</svg>
