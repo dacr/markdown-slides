@@ -205,6 +205,9 @@ button.link {
 }
 
 .hint.error { color: #9b1c1c; }
+.hint.warning { color: #92400e; }
+#pin-change { margin-top: 12px; }
+#pin-change summary { cursor: pointer; color: var(--slate); }
 
 /* ==================================================================================================================
  * Live talks and sources

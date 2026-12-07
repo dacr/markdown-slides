@@ -36,9 +36,12 @@
 #export MARKDOWN_SLIDES_PDF_AUTHOR=""
 
 ## ---------------------------------------------------------------------------------------------------------------------
-## Hidden presentations (a .hidden file saying true in their directory) : the PIN code showing them in a browser
+## Hidden presentations (a .hidden file saying true in their directory) : the PIN code showing them in a browser is
+## set from the user interface (0000 at first start), its attempts are limited
 
-#export MARKDOWN_SLIDES_UNHIDE_PIN="0000"
+#export MARKDOWN_SLIDES_PIN_MAX_FAILURES="5"
+#export MARKDOWN_SLIDES_PIN_LOCKOUT_MINUTES="15"
+#export MARKDOWN_SLIDES_PIN_ATTEMPTS_PER_MINUTE="10"
 
 ## ---------------------------------------------------------------------------------------------------------------------
 ## Search by meaning : any OpenAI compatible embeddings server (LocalAI, llama.cpp, vLLM, Ollama...)

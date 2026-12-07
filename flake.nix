@@ -223,7 +223,7 @@
         };
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
-          description = "File of secrets (MARKDOWN_SLIDES_EMBEDDINGS_API_KEY, MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD, MARKDOWN_SLIDES_UNHIDE_PIN...), kept out of the store";
+          description = "File of secrets (MARKDOWN_SLIDES_EMBEDDINGS_API_KEY, MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD...), kept out of the store";
           default = null;
         };
         javaOptions = lib.mkOption {

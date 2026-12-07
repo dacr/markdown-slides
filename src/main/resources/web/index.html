@@ -71,9 +71,19 @@
       <label for="unhide-pin">PIN code</label>
       <input id="unhide-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="32">
       <p class="hint">Presentations whose directory holds a <code>.hidden</code> file saying <code>true</code> are shown, and searched, in this browser until hidden again.</p>
+      <p class="hint warning" id="pin-default" hidden>The PIN code is still <code>0000</code> : change it below.</p>
+      <details id="pin-change">
+        <summary>Change the PIN code</summary>
+        <label for="pin-next">New PIN code</label>
+        <input id="pin-next" type="password" inputmode="numeric" autocomplete="new-password" maxlength="32">
+        <label for="pin-repeat">New PIN code, again</label>
+        <input id="pin-repeat" type="password" inputmode="numeric" autocomplete="new-password" maxlength="32">
+        <p class="hint">4 to 32 characters, given with the current PIN code above. The other browsers hide the presentations again.</p>
+      </details>
       <p class="hint error" id="unhide-error" hidden></p>
       <div class="dialog-actions">
         <button value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button value="change" type="submit" id="pin-change-button" hidden>Change the PIN code</button>
         <button value="unhide" class="primary" type="submit">Show</button>
       </div>
     </form>

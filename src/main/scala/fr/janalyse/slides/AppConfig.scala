@@ -1,6 +1,7 @@
 package fr.janalyse.slides
 
 import zio.*
+import fr.janalyse.slides.security.PinLimits
 import zio.config.*
 import zio.config.magnolia.*
 
@@ -52,16 +53,15 @@ case class AppConfig(
   slideHeight: Int,
   browser: String,
   pdfAuthor: String,
-  unhidePinVariable: String,
+  pin: PinLimits,
   embeddings: EmbeddingsConfig
 ) {
-  /** The PIN code showing the hidden presentations, read from the environment variable named by the configuration. */
-  def unhidePin: String = EmbeddingsConfig.secret(unhidePinVariable).getOrElse(AppConfig.DefaultUnhidePin)
-
   def dataPath: Path       = AppConfig.expand(dataDirectory)
   def thumbnailsPath: Path = dataPath.resolve("thumbnails")
   def exportsPath: Path    = dataPath.resolve("exports")
   def browserProfile: Path = dataPath.resolve("browser-profile")
+  /** The PIN code, hashed, and the key signing what it unlocks (security/PinCode) */
+  def pinPath: Path        = dataPath.resolve("pin.json")
 
   def sourcePaths: List[Path]     = AppConfig.items(sources).map(AppConfig.expand)
   def excludePatterns: List[String] = AppConfig.items(excludes)
@@ -78,8 +78,6 @@ case class AppConfig(
 }
 
 object AppConfig {
-  val DefaultUnhidePin = "0000"
-
   def items(text: String): List[String] = text.split(",").map(_.trim).filter(_.nonEmpty).toList
 
   def expand(path: String): Path = Paths.get(path.replaceFirst("^~", java.lang.System.getProperty("user.home"))).toAbsolutePath.normalize()

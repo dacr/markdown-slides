@@ -312,21 +312,43 @@ document.getElementById('hidden-button').onclick = async () => {
     try { await api('/api/hide', { method: 'POST' }); await hiddenChanged(); } catch (e) { toast(e.message, 'error'); }
     return;
   }
-  document.getElementById('unhide-pin').value = '';
+  for (const id of ['unhide-pin', 'pin-next', 'pin-repeat']) document.getElementById(id).value = '';
   unhideError.hidden = true;
+  // while the PIN code is still the initial 0000, its change is offered right away
+  let isDefault = false;
+  try { isDefault = (await api('/api/pin')).isDefault; } catch { /* the dialog works without it */ }
+  document.getElementById('pin-default').hidden = !isDefault;
+  pinChange.open = isDefault;
+  pinChangeToggled();
   unhideDialog.showModal();
 };
+// the PIN code is changed from the same dialog : the current one in its field, the new one twice
+const pinChange = document.getElementById('pin-change');
+function pinChangeToggled() { document.getElementById('pin-change-button').hidden = !pinChange.open; }
+pinChange.addEventListener('toggle', pinChangeToggled);
+function unhideFailed(message, field = 'unhide-pin') {
+  unhideError.textContent = message;
+  unhideError.hidden = false;
+  document.getElementById(field).select();
+}
 document.getElementById('unhide-form').addEventListener('submit', async event => {
-  if (event.submitter?.value !== 'unhide') return;
+  const action = event.submitter?.value;
+  if (action !== 'unhide' && action !== 'change') return;
   event.preventDefault();
+  const current = document.getElementById('unhide-pin').value;
   try {
-    await api('/api/unhide', { method: 'POST', body: { pin: document.getElementById('unhide-pin').value } });
+    if (action === 'change') {
+      const next = document.getElementById('pin-next').value;
+      if (next !== document.getElementById('pin-repeat').value) return unhideFailed('The two new PIN codes differ', 'pin-repeat');
+      await api('/api/pin', { method: 'PUT', body: { current, next } });
+      toast('PIN code changed');
+    } else {
+      await api('/api/unhide', { method: 'POST', body: { pin: current } });
+    }
     unhideDialog.close();
     await hiddenChanged();
   } catch (e) {
-    unhideError.textContent = e.message;
-    unhideError.hidden = false;
-    document.getElementById('unhide-pin').select();
+    unhideFailed(e.message);
   }
 });
 

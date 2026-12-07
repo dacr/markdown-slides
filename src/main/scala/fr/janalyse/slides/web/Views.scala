@@ -51,6 +51,11 @@ case class Catalog(presentations: List[PresentationView], live: List[RoomView], 
 
 case class Unhide(pin: String)
 
+/** Whether the PIN code is still the initial 0000 */
+case class PinStatus(isDefault: Boolean)
+
+case class PinChange(current: String, next: String)
+
 case class ClientConfig(
   slideWidth: Int,
   slideHeight: Int,
@@ -97,6 +102,8 @@ object Views {
   given JsonValueCodec[LiveStop]        = JsonCodecMaker.make
   given JsonValueCodec[Message]         = JsonCodecMaker.make
   given JsonValueCodec[Unhide]          = JsonCodecMaker.make
+  given JsonValueCodec[PinStatus]       = JsonCodecMaker.make
+  given JsonValueCodec[PinChange]       = JsonCodecMaker.make
   given JsonValueCodec[ShareInfo]       = JsonCodecMaker.make(CodecMakerConfig.withTransientEmpty(false))
 
   private def encodePath(path: String): String =

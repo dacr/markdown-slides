@@ -7,6 +7,7 @@ import fr.janalyse.slides.model.*
 import fr.janalyse.slides.pipeline.{AppEvent, Pipeline}
 import fr.janalyse.slides.render.{Renderer, Themes}
 import fr.janalyse.slides.search.SearchService
+import fr.janalyse.slides.security.*
 import fr.janalyse.slides.store.Store
 import fr.janalyse.slides.web.Views.given
 import zio.*
@@ -20,7 +21,7 @@ import scala.jdk.CollectionConverters.*
 
 case class HttpError(status: Status, message: String) extends Exception(message)
 
-class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline: Pipeline, renderer: Renderer, themes: Themes, live: LiveRooms) {
+class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline: Pipeline, renderer: Renderer, themes: Themes, live: LiveRooms, pin: PinCode) {
 
   // ==================================================================================================================
   // Helpers
@@ -164,41 +165,50 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
         .map(_.collect { case (deck, view) if unhidden || !deck.exists(_.hidden) => view })
     }
 
-  private def catalog(request: Request): Task[Response] = {
-    val shown = unhidden(request)
+  private def catalog(request: Request): Task[Response] =
     for {
+      shown     <- unhidden(request)
       decks     <- store.allDecks
       summaries <- ZIO.foreach(decks.toList.filter(deck => shown || !deck.hidden))(deck => summaryOf(deck))
       rooms     <- roomViews(shown)
     } yield json(Catalog(Views.presentations(summaries), rooms, pipeline.roots.map(_.name), shown))
-  }
 
   // ==================================================================================================================
-  // Hidden presentations : a browser given the PIN code gets a cookie showing them
+  // Hidden presentations : a browser given the PIN code gets a cookie showing them, signed with the key of the PIN
+  // code (security/PinCode) : changing the PIN code hides them again from every other browser.
 
-  private val UnhideCookie = "markdown-slides-unhidden"
+  private val UnhideCookie  = "markdown-slides-unhidden"
+  private val UnhidePurpose = "markdown-slides-unhide"
 
-  /** The cookie value : changing the PIN code hides them again from every browser. */
-  private val unhideToken: String = {
-    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(s"markdown-slides-unhide:${config.unhidePin}".getBytes(StandardCharsets.UTF_8))
-    digest.map(b => f"$b%02x").mkString
-  }
-
-  private def sameText(a: String, b: String): Boolean =
-    java.security.MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8))
-
-  private def unhidden(request: Request): Boolean = request.cookie(UnhideCookie).exists(cookie => sameText(cookie.content, unhideToken))
+  private def unhidden(request: Request): UIO[Boolean] =
+    ZIO.foreach(request.cookie(UnhideCookie).map(_.content).filter(_.nonEmpty))(pin.validSignature(UnhidePurpose, _)).map(_.contains(true))
 
   private def unhideCookie(content: String, maxAge: Option[Duration]): Cookie.Response =
     Cookie.Response(UnhideCookie, content, path = Some(Path.root), isHttpOnly = true, maxAge = maxAge, sameSite = Some(Cookie.SameSite.Strict))
 
-  /** A wrong PIN code is answered slowly, to make guessing it long. */
+  private def refused(refusal: PinRefused): HttpError = refusal match {
+    case WrongPin               => HttpError(Status.Forbidden, refusal.message)
+    case TooManyAttempts(_)     => HttpError(Status.TooManyRequests, refusal.message)
+    case InvalidNewPin(message) => HttpError(Status.BadRequest, message)
+  }
+
+  /** A wrong PIN code is answered slowly, the attempts are limited (security/PinCode). */
   private def unhide(request: Request): Task[Response] =
     for {
-      asked <- body[Unhide](request)
-      right  = sameText(asked.pin.trim, config.unhidePin)
-      _     <- ZIO.unless(right)(ZIO.sleep(1.second) *> ZIO.fail(HttpError(Status.Forbidden, "Wrong PIN code")))
-    } yield json(Message("Hidden presentations shown")).addCookie(unhideCookie(unhideToken, None))
+      asked  <- body[Unhide](request)
+      _      <- pin.check(asked.pin).mapError(refused)
+      cookie <- pin.sign(UnhidePurpose)
+    } yield json(Message("Hidden presentations shown")).addCookie(unhideCookie(cookie, None))
+
+  private def pinStatus: UIO[Response] = pin.isDefault.map(isDefault => json(PinStatus(isDefault)))
+
+  /** A new PIN code, given the current one : this browser stays unhidden, the others are hidden again. */
+  private def changePin(request: Request): Task[Response] =
+    for {
+      asked  <- body[PinChange](request)
+      _      <- pin.change(asked.current, asked.next).mapError(refused)
+      cookie <- pin.sign(UnhidePurpose)
+    } yield json(Message("PIN code changed")).addCookie(unhideCookie(cookie, None))
 
   private def hide: UIO[Response] =
     ZIO.succeed(json(Message("Hidden presentations hidden again")).addCookie(unhideCookie("", Some(Duration.Zero))))
@@ -242,14 +252,16 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     } yield reply
 
   private def searchView(request: Request): Task[Response] =
-    search
-      .search(
-        param(request, "q").getOrElse(""),
-        param(request, "source").toSet,
-        param(request, "limit").flatMap(_.toIntOption).map(_.max(1).min(200)).getOrElse(40),
-        withHidden = unhidden(request)
-      )
-      .map(json(_))
+    unhidden(request).flatMap { shown =>
+      search
+        .search(
+          param(request, "q").getOrElse(""),
+          param(request, "source").toSet,
+          param(request, "limit").flatMap(_.toIntOption).map(_.max(1).min(200)).getOrElse(40),
+          withHidden = shown
+        )
+        .map(json(_))
+    }
 
   private def updateSettings(request: Request): Task[Response] =
     for {
@@ -353,6 +365,8 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     Method.GET / "api" / "catalog"                     -> handler((request: Request) => handle(request)(catalog(request))),
     Method.POST / "api" / "unhide"                     -> handler((request: Request) => handle(request)(unhide(request))),
     Method.POST / "api" / "hide"                       -> handler((request: Request) => handle(request)(hide)),
+    Method.GET / "api" / "pin"                         -> handler((request: Request) => handle(request)(pinStatus)),
+    Method.PUT / "api" / "pin"                         -> handler((request: Request) => handle(request)(changePin(request))),
     Method.GET / "api" / "deck"                        -> handler((request: Request) => handle(request)(idParam(request).flatMap(deckView))),
     Method.GET / "api" / "thumbnail"                   -> handler((request: Request) => handle(request)(idParam(request).flatMap(thumbnail))),
     Method.GET / "api" / "pdf"                         -> handler((request: Request) => handle(request)(idParam(request).flatMap(pdf))),
@@ -362,7 +376,7 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     Method.POST / "api" / "scan"                       -> handler((request: Request) => handle(request)(pipeline.scan.map(count => json(Message(s"$count decks changed"))))),
     Method.GET / "api" / "events"                      -> handler((request: Request) => handle(request)(ZIO.succeed(events))),
     Method.GET / "api" / "share"                       -> handler((request: Request) => handle(request)(share)),
-    Method.GET / "api" / "live"                        -> handler((request: Request) => handle(request)(roomViews(unhidden(request)).map(json(_)))),
+    Method.GET / "api" / "live"                        -> handler((request: Request) => handle(request)(unhidden(request).flatMap(roomViews).map(json(_)))),
     Method.GET / "api" / "live" / "room"               -> handler((request: Request) => handle(request)(liveRoom(request))),
     Method.GET / "api" / "live" / "events"             -> handler((request: Request) => handle(request)(liveEvents(request))),
     Method.POST / "api" / "live" / "start"             -> handler((request: Request) => handle(request)(liveStart(request))),
@@ -376,5 +390,5 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
 }
 
 object WebServer {
-  val layer: ZLayer[AppConfig & Store & SearchService & Pipeline & Renderer & Themes & LiveRooms, Nothing, WebServer] = ZLayer.derive[WebServer]
+  val layer: ZLayer[AppConfig & Store & SearchService & Pipeline & Renderer & Themes & LiveRooms & PinCode, Nothing, WebServer] = ZLayer.derive[WebServer]
 }

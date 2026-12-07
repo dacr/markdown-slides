@@ -4,6 +4,7 @@ import fr.janalyse.slides.live.LiveRooms
 import fr.janalyse.slides.pipeline.Pipeline
 import fr.janalyse.slides.render.{Browser, Renderer, Themes}
 import fr.janalyse.slides.search.{Embeddings, SearchService, WordIndex}
+import fr.janalyse.slides.security.PinCode
 import fr.janalyse.slides.store.Store
 import fr.janalyse.slides.web.WebServer
 import io.netty.channel.unix.Errors
@@ -65,6 +66,7 @@ object Main extends ZIOAppDefault {
         Renderer.layer,
         Pipeline.layer,
         LiveRooms.layer,
+        ZLayer.fromZIO(ZIO.service[AppConfig]).flatMap(config => PinCode.layer(config.get.pinPath, config.get.pin)),
         WebServer.layer
       )
 }

@@ -57,7 +57,9 @@ Every setting of [application.conf](src/main/resources/application.conf) can be 
 | `MARKDOWN_SLIDES_EMBEDDINGS_API_KEY`      |                                          | when the embeddings server needs one                                |
 | `MARKDOWN_SLIDES_EMBEDDINGS_USERNAME`     |                                          | basic authentication, used instead of the API key when given        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD`     |                                          | its password                                                        |
-| `MARKDOWN_SLIDES_UNHIDE_PIN`              | `0000`                                   | PIN code showing the hidden presentations                           |
+| `MARKDOWN_SLIDES_PIN_MAX_FAILURES`        | `5`                                      | wrong PIN codes in a row before the attempts are refused for a while |
+| `MARKDOWN_SLIDES_PIN_LOCKOUT_MINUTES`     | `15`                                     | how long they are then refused                                      |
+| `MARKDOWN_SLIDES_PIN_ATTEMPTS_PER_MINUTE` | `10`                                     | PIN code attempts accepted in a minute, right or wrong              |
 
 ## NixOS service
 
@@ -90,9 +92,14 @@ front matter, or its first commit.
 
 A `.hidden` file saying `true` in a presentation directory, or in a directory above (the closest `.hidden` wins, so
 `false` shows a directory within a hidden one), hides it : it is left out of the library, the search and the live
-talks list. The lock button of the library asks for the PIN code (`MARKDOWN_SLIDES_UNHIDE_PIN`, `0000` by default) and
-shows them in this browser, marked *hidden*, until *Hide again*. A light protection only : a hidden deck stays
-reachable by its direct link.
+talks list. The lock button of the library asks for the PIN code and shows them in this browser, marked *hidden*,
+until *Hide again*. A light protection only : a hidden deck stays reachable by its direct link.
+
+The PIN code is `0000` at first start : the same dialog changes it (*Change the PIN code*), and says so while it is
+still `0000`. It is kept hashed (PBKDF2-SHA256, salted) in `pin.json` of the data directory, with the key signing the
+cookies it gives : a change hides the presentations again in every other browser. A wrong PIN code is answered after a
+second, at most 10 attempts are accepted in a minute, and 5 wrong ones in a row stop them all for 15 minutes. Deleting
+`pin.json` brings `0000` back, for a forgotten PIN code.
 
 - `---` alone on its line : the next slide ; `----` : the next slide below (vertical stacks). Unlike reveal-md, these
   lines are left alone within code blocks. The front matter `separator:` and `verticalSeparator:` change them.
