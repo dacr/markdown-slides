@@ -40,6 +40,25 @@ object EmbeddingsConfig {
     }
 }
 
+/** The vision model reading the text of the pictures of the slides, through an OpenAI compatible chat completions server.
+  *
+  * @param maxImageSize
+  *   longest edge, in pixels, a picture is scaled down to before being sent
+  */
+case class VisionConfig(
+  baseUrl: String,
+  model: String,
+  apiKeyVariable: String,
+  username: String,
+  passwordVariable: String,
+  timeoutSeconds: Int,
+  maxImageSize: Int
+) {
+  def enabled: Boolean              = baseUrl.trim.nonEmpty && model.trim.nonEmpty
+  def authorization: Option[String] =
+    EmbeddingsConfig.authorization(username, EmbeddingsConfig.secret(passwordVariable), EmbeddingsConfig.secret(apiKeyVariable))
+}
+
 /** Static configuration, read from `application.conf` (HOCON), overridable with environment variables. */
 case class AppConfig(
   listen: ListenConfig,
@@ -54,7 +73,8 @@ case class AppConfig(
   browser: String,
   pdfAuthor: String,
   pin: PinLimits,
-  embeddings: EmbeddingsConfig
+  embeddings: EmbeddingsConfig,
+  vision: VisionConfig
 ) {
   def dataPath: Path       = AppConfig.expand(dataDirectory)
   def thumbnailsPath: Path = dataPath.resolve("thumbnails")

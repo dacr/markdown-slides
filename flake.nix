@@ -221,6 +221,18 @@
             default = "qwen3-embedding-4b";
           };
         };
+        vision = {
+          baseUrl = lib.mkOption {
+            type = lib.types.str;
+            description = "Any OpenAI compatible chat completions server with a vision model, reading the text of the pictures of the slides";
+            default = "http://127.0.0.1:8081";
+          };
+          model = lib.mkOption {
+            type = lib.types.str;
+            description = "Vision model; empty : the pictures are not read";
+            default = "local-vision-chat";
+          };
+        };
         environmentFile = lib.mkOption {
           type = lib.types.nullOr lib.types.str;
           description = "File of secrets (MARKDOWN_SLIDES_EMBEDDINGS_API_KEY, MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD...), kept out of the store";
@@ -254,6 +266,8 @@
             MARKDOWN_SLIDES_PDF_AUTHOR          = cfg.pdfAuthor;
             MARKDOWN_SLIDES_EMBEDDINGS_BASE_URL = cfg.embeddings.baseUrl;
             MARKDOWN_SLIDES_EMBEDDINGS_MODEL    = cfg.embeddings.model;
+            MARKDOWN_SLIDES_VISION_BASE_URL     = cfg.vision.baseUrl;
+            MARKDOWN_SLIDES_VISION_MODEL        = cfg.vision.model;
             MARKDOWN_SLIDES_JAVA_OPTS           = cfg.javaOptions;
           };
           serviceConfig = {

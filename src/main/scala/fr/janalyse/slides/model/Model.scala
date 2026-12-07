@@ -21,8 +21,10 @@ case class GitInfo(createdAt: Instant, updatedAt: Instant, commits: Int, authors
   *   its first heading, or its first line of text
   * @param text
   *   its plain text, without the markdown syntax, for the search
+  * @param images
+  *   the pictures it shows, as written (markdown images, html `img`, background image), relative to its deck directory
   */
-case class Slide(h: Int, v: Int, markdown: String, notes: String, attributes: String, title: String, text: String) derives LMDBCodecJson
+case class Slide(h: Int, v: Int, markdown: String, notes: String, attributes: String, title: String, text: String, images: List[String] = Nil) derives LMDBCodecJson
 
 /** A markdown file of a source, a reveal-md compatible deck.
   *
@@ -40,6 +42,8 @@ case class Slide(h: Int, v: Int, markdown: String, notes: String, attributes: St
   *   what the stored thumbnail was drawn from, None without thumbnail
   * @param embeddingKey
   *   what the stored embeddings were computed from, None without embeddings
+  * @param imageTextKey
+  *   what the stored text of its pictures was read from (the model, the pictures contents), None when not read yet
   * @param parserVersion
   *   the version of the parser which read it : a newer parser reads it again
   * @param hidden
@@ -65,6 +69,7 @@ case class Deck(
   git: Option[GitInfo] = None,
   thumbnailKey: Option[String] = None,
   embeddingKey: Option[String] = None,
+  imageTextKey: Option[String] = None,
   parserVersion: Int = 0,
   hidden: Boolean = false,
   discoveredAt: Instant,
@@ -87,3 +92,18 @@ case class Settings(theme: String, customCss: String = "") derives LMDBCodecJson
 case class SourceState(name: String, path: String, headCommit: Option[String]) derives LMDBCodecJson
 
 case class VectorMeta(model: String, dimension: Int, collection: String) derives LMDBCodecJson
+
+/** The text a vision model read in a picture, kept by the SHA-256 of the picture : read once whatever the decks showing it.
+  *
+  * @param key
+  *   the model and the way it was asked : another key reads the picture again
+  */
+case class ImageText(hash: String, key: String, text: String, readAt: Instant) derives LMDBCodecJson
+
+/** The text read in the pictures of a slide. */
+case class SlideImageText(h: Int, v: Int, text: String) derives LMDBCodecJson
+
+/** The text read in the pictures of the slides of a deck, for its content `contentHash`, as `key` (Deck.imageTextKey) tells. */
+case class DeckImageTexts(id: String, contentHash: String, key: String, slides: List[SlideImageText]) derives LMDBCodecJson {
+  def byPosition: Map[(Int, Int), String] = slides.map(slide => (slide.h, slide.v) -> slide.text).toMap
+}

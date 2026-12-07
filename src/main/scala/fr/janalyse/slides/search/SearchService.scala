@@ -51,12 +51,14 @@ class SearchService(store: Store, words: WordIndex, embeddings: Embeddings) {
                     .sortBy(-_._2)
                     .take(limit)
       decks    <- ZIO.foreach(grouped) { (deckId, score, slides) =>
-                    store.content(deckId).map { content =>
+                    store.content(deckId).zip(store.deckImageTexts(deckId)).map { (content, read) =>
                       val byPosition = content.toList.flatMap(_.slides).map(slide => (slide.h, slide.v) -> slide).toMap
+                      // the text read in the pictures, when it was read from this content
+                      val imageTexts = read.filter(texts => content.exists(_.contentHash == texts.contentHash)).map(_.byPosition).getOrElse(Map.empty)
                       val matches    = slides.flatMap { (_, h, v, slideScore) =>
                         byPosition.get((h, v)).map { slide =>
                           val key = SlideHit.key(deckId, h, v)
-                          SlideMatch(h, v, slide.title, snippet(slide, terms), byWords.contains(key), byMeaning.contains(key), slideScore)
+                          SlideMatch(h, v, slide.title, snippet(slide, terms, imageTexts.getOrElse((h, v), "")), byWords.contains(key), byMeaning.contains(key), slideScore)
                         }
                       }
                       DeckMatch(deckId, score, matches)
@@ -86,9 +88,9 @@ object SearchService {
 
   private def fold(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase
 
-  /** A short excerpt of the slide around the first query word found, its whole start otherwise. */
-  def snippet(slide: Slide, terms: List[String], size: Int = 180): String = {
-    val text   = (slide.text + "\n" + slide.notes).replaceAll("""\s+""", " ").trim
+  /** A short excerpt of the slide around the first query word found, its whole start otherwise ; the text read in its pictures included. */
+  def snippet(slide: Slide, terms: List[String], imageText: String = "", size: Int = 180): String = {
+    val text   = List(slide.text, imageText, slide.notes).filter(_.trim.nonEmpty).mkString("\n").replaceAll("""\s+""", " ").trim
     // the folded text keeps the same length as long as the accents are combining characters
     val folded = fold(text)
     val at     = if (folded.length == text.length) terms.flatMap(term => Option(folded.indexOf(term)).filter(_ >= 0)).minOption else None

@@ -15,6 +15,8 @@ class Store(
   sourceStates: LMDBCollection[String, SourceState],
   histories: LMDBCollection[String, GitInfo],
   vectorMetas: LMDBCollection[String, VectorMeta],
+  imageTexts: LMDBCollection[String, ImageText],
+  deckTextsCollection: LMDBCollection[String, DeckImageTexts],
   initialSettings: Settings
 ) {
   private val settingsKey = "settings"
@@ -45,7 +47,7 @@ class Store(
       .mapError(toThrowable)
 
   def deleteDeck(id: String): Task[Unit] =
-    lmdb.readWrite(ops => decks.lift(ops).delete(id) *> contents.lift(ops).delete(id)).mapError(toThrowable).unit
+    lmdb.readWrite(ops => decks.lift(ops).delete(id) *> contents.lift(ops).delete(id) *> deckTextsCollection.lift(ops).delete(id)).mapError(toThrowable).unit
 
   /** All decks, sorted by source then path. */
   def allDecks: Task[Chunk[Deck]] = decks.stream().mapError(toThrowable).runCollect
@@ -90,6 +92,19 @@ class Store(
 
   def saveVectorMeta(meta: VectorMeta): Task[Unit] = vectorMetas.upsertOverwrite("current", meta).mapError(toThrowable)
 
+  // ------------------------------------------------------------------------------------------------------------------
+  /** The text read in a picture, by the SHA-256 of its content. */
+  def imageText(hash: String): Task[Option[ImageText]] = imageTexts.fetch(hash).mapError(toThrowable)
+
+  def saveImageText(text: ImageText): Task[Unit] = imageTexts.upsertOverwrite(text.hash, text).mapError(toThrowable)
+
+  def imageTextCount: Task[Long] = imageTexts.size().mapError(toThrowable)
+
+  /** The text read in the pictures of a deck, by slide. */
+  def deckImageTexts(id: String): Task[Option[DeckImageTexts]] = deckTextsCollection.fetch(id).mapError(toThrowable)
+
+  def saveDeckImageTexts(texts: DeckImageTexts): Task[Unit] = deckTextsCollection.upsertOverwrite(texts.id, texts).mapError(toThrowable)
+
   def dropCollection(name: String): Task[Unit] =
     lmdb.collectionExists(name).mapError(toThrowable).flatMap(exists => ZIO.when(exists)(lmdb.collectionDrop(name).mapError(toThrowable))).unit
 }
@@ -119,6 +134,8 @@ object Store {
         sourceStates <- create[SourceState](lmdb, "source-states")
         histories    <- create[GitInfo](lmdb, "histories")
         vectorMetas  <- create[VectorMeta](lmdb, "vector-meta")
-      } yield Store(lmdb, decks, contents, settings, sourceStates, histories, vectorMetas, Settings(config.defaultTheme))
+        imageTexts   <- create[ImageText](lmdb, "image-texts")
+        deckTexts    <- create[DeckImageTexts](lmdb, "deck-image-texts")
+      } yield Store(lmdb, decks, contents, settings, sourceStates, histories, vectorMetas, imageTexts, deckTexts, Settings(config.defaultTheme))
     )
 }

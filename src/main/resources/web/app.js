@@ -365,6 +365,7 @@ async function openStatus() {
       ['Last check', s.lastScan ? `${new Date(s.lastScan).toLocaleTimeString()}, ${s.lastScanMillis} ms` : 'not yet'],
       ['Thumbnails', s.browserAvailable ? (s.thumbnailsPending ? `${s.thumbnailsPending} being drawn` : 'up to date') : 'drawn by this page, no browser found for the server'],
       ['Search by meaning', !s.embeddingsEnabled ? 'off, words only' : `${s.embeddingsModel}, ${s.vectors} slides${s.embeddingsPending ? `, ${s.embeddingsPending} decks waiting` : ''}${s.embeddingsAvailable === false ? ', server unavailable' : ''}`],
+      ['Text of the pictures', !s.imageTextsEnabled ? 'off, pictures not read' : `${s.imageTextsModel}, ${s.picturesRead} pictures read${s.imageTextsPending ? `, ${s.imageTextsPending} decks waiting` : ''}${s.imageTextsAvailable === false ? ', server unavailable' : ''}`],
       ['PDF export', s.browserAvailable ? 'available' : 'unavailable, no browser found'],
     ];
     if (s.lastError) rows.push(['Last problem', s.lastError]);

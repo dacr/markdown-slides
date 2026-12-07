@@ -4,7 +4,7 @@ import fr.janalyse.slides.AppConfig
 import fr.janalyse.slides.core.{DeckParser, SourceFile, Sources}
 import fr.janalyse.slides.model.*
 import fr.janalyse.slides.render.{Renderer, Themes}
-import fr.janalyse.slides.search.{Embeddings, WordIndex}
+import fr.janalyse.slides.search.{Embeddings, ImageTexts, VisionUnavailable, WordIndex}
 import fr.janalyse.slides.search.Embeddings.digest
 import fr.janalyse.slides.store.Store
 import zio.*
@@ -36,6 +36,11 @@ case class PipelineStatus(
   embeddingsAvailable: Option[Boolean],
   embeddingsModel: String,
   vectors: Long,
+  imageTextsPending: Int,
+  imageTextsEnabled: Boolean,
+  imageTextsAvailable: Option[Boolean],
+  imageTextsModel: String,
+  picturesRead: Long,
   browserAvailable: Boolean,
   lastError: Option[String]
 )
@@ -55,19 +60,21 @@ object WorkQueue {
   def make: UIO[WorkQueue] = for { queue <- Queue.unbounded[String]; pending <- Ref.make(Set.empty[String]) } yield WorkQueue(queue, pending)
 }
 
-/** The synchronization : the sources are checked every few seconds, the changed decks are read again, saved in the database, indexed, and the open views told. Thumbnails and
-  * embeddings follow, in the background. The git history gives the decks their dates.
+/** The synchronization : the sources are checked every few seconds, the changed decks are read again, saved in the database, indexed, and the open views told. Thumbnails,
+  * the text of the pictures and embeddings follow, in the background. The git history gives the decks their dates.
   */
 class Pipeline(
   config: AppConfig,
   store: Store,
   words: WordIndex,
   embeddings: Embeddings,
+  imageTexts: ImageTexts,
   renderer: Renderer,
   themes: Themes,
   hub: Hub[AppEvent],
   thumbnails: WorkQueue,
   vectors: WorkQueue,
+  pictures: WorkQueue,
   scanState: Ref[(Option[Instant], Long, Long)],
   themeStamps: Ref[Map[String, String]],
   lastError: Ref[Option[String]]
@@ -183,9 +190,9 @@ class Pipeline(
                         git <- store.history(deck.id).map(_.orElse(deck.git))
                         d    = deck.copy(git = git)
                         _   <- store.saveDeckAndContent(d, content)
-                        _   <- words.index(d, content)
+                        _   <- textsOf(d).flatMap(texts => words.index(d, content, texts))
                         _   <- publish(AppEvent("deck-changed", Some(d.id), Some(d.contentHash)))
-                        _   <- thumbnails.offer(d.id) *> vectors.offer(d.id)
+                        _   <- thumbnails.offer(d.id) *> pictures.offer(d.id) *> vectors.offer(d.id)
                       } yield 1
                     case (file, None)               =>
                       // same content, the file was only touched
@@ -203,7 +210,7 @@ class Pipeline(
       restamped = current.filter(deck => deck.assetsStamp != stamps.getOrElse(deck.directory, ""))
       _        <- ZIO.foreachDiscard(restamped) { deck =>
                     val stamp = stamps.getOrElse(deck.directory, "")
-                    store.saveDeck(deck.copy(assetsStamp = stamp)) *> thumbnails.offer(deck.id) *>
+                    store.saveDeck(deck.copy(assetsStamp = stamp)) *> thumbnails.offer(deck.id) *> pictures.offer(deck.id) *>
                       ZIO.when(deck.assetsStamp.nonEmpty)(publish(AppEvent("assets-changed", Some(deck.id), Some(stamp))))
                   }
       // dates told by the names, also for the decks stored before the naming rules changed
@@ -296,9 +303,43 @@ class Pipeline(
       content <- store.content(id)
       _       <- ZIO.foreachDiscard(deck.zip(content)) { (deck, content) =>
                    val key = embeddings.keyOf(deck)
-                   ZIO.unless(deck.embeddingKey.contains(key))(embeddings.update(deck, content) *> store.updateDeck(id)(_.copy(embeddingKey = Some(key))))
+                   ZIO.unless(deck.embeddingKey.contains(key))(
+                     textsOf(deck).flatMap(texts => embeddings.update(deck, content, texts)) *> store.updateDeck(id)(_.copy(embeddingKey = Some(key)))
+                   )
                  }
     } yield ()
+
+  /** The text read in the pictures of the slides of a deck, by position : none until read for its current content. */
+  private def textsOf(deck: Deck): Task[Map[(Int, Int), String]] =
+    store.deckImageTexts(deck.id).map(_.filter(_.contentHash == deck.contentHash).map(_.byPosition).getOrElse(Map.empty))
+
+  /** Reads the text of the pictures of a deck (those already read come from the database) ; when it changed, the deck is indexed again and its vectors computed again. */
+  private def readPictures(id: String): Task[Unit] =
+    for {
+      deck    <- store.deck(id)
+      content <- store.content(id)
+      _       <- ZIO.foreachDiscard(deck.zip(content).zip(deck.flatMap(d => root(d.source)))) { case ((deck, content), source) =>
+                   for {
+                     texts  <- imageTexts.readDeck(source.path, deck, content)
+                     stored <- store.deckImageTexts(id)
+                     _      <- ZIO.unless(deck.imageTextKey.contains(texts.key) && stored.exists(_.key == texts.key)) {
+                                 for {
+                                   _ <- store.saveDeckImageTexts(texts)
+                                   _ <- store.updateDeck(id)(_.copy(imageTextKey = Some(texts.key)))
+                                   _ <- words.index(deck, content, texts.byPosition) *> words.refresh
+                                   _ <- vectors.offer(id)
+                                 } yield ()
+                               }
+                   } yield ()
+                 }
+    } yield ()
+
+  /** Every deck : the pictures were never read, or changed since, or not (then checked quickly, their texts coming from the database). */
+  private def queueStalePictures: UIO[Unit] =
+    (for {
+      decks <- store.allDecks
+      _     <- pictures.offerAll(decks.sortBy(_.sortKey).reverse.map(_.id))
+    } yield ()).catchAll(fail("Unable to queue the pictures"))
 
   private val thumbnailWorker: UIO[Nothing] =
     if (!renderer.available) ZIO.never
@@ -318,6 +359,18 @@ class Pipeline(
         }
       }.forever
 
+  /** One picture at a time, the vision server being shared ; while it is unavailable, the deck waits and is tried again later. */
+  private val pictureWorker: UIO[Nothing] =
+    if (!imageTexts.enabled) ZIO.never
+    else
+      pictures.take.flatMap { id =>
+        readPictures(id).catchAll {
+          case err: VisionUnavailable =>
+            ZIO.logWarning(s"Vision server ${config.vision.baseUrl} unavailable (${err.getMessage}), tried again in a minute") *> ZIO.sleep(1.minute) *> pictures.offer(id)
+          case err                    => fail(s"Unable to read the pictures of $id")(err)
+        }
+      }.forever
+
   // ==================================================================================================================
 
   /** The search index is rebuilt from the database, then the sources are scanned continuously. */
@@ -325,7 +378,7 @@ class Pipeline(
     for {
       _       <- ZIO.logInfo(s"Sources : ${roots.map(root => s"${root.name} = ${root.path}").mkString(", ")}")
       indexed <- store.contentsStream
-                   .mapZIO(content => store.deck(content.id).flatMap(ZIO.foreachDiscard(_)(deck => words.index(deck, content))))
+                   .mapZIO(content => store.deck(content.id).flatMap(ZIO.foreachDiscard(_)(deck => textsOf(deck).flatMap(texts => words.index(deck, content, texts)))))
                    .runCount
                    .zipLeft(words.refresh)
                    .catchAll(err => fail("Unable to rebuild the search index")(err).as(0L))
@@ -334,8 +387,9 @@ class Pipeline(
       _       <- (scan.catchAll(fail("Scan failed")) *> ZIO.sleep(config.scanIntervalSeconds.max(1).seconds)).forever.forkScoped
       _       <- ZIO.foreachDiscard(roots)(root => (updateHistory(root).catchAll(fail(s"Unable to read the git history of ${root.path}")) *> ZIO.sleep(30.seconds)).forever.forkScoped)
       // after the first scan, what was not done in a previous run
-      _       <- (ZIO.sleep(5.seconds) *> queueStaleThumbnails *> queueStaleVectors).forkScoped
+      _       <- (ZIO.sleep(5.seconds) *> queueStaleThumbnails *> queueStalePictures *> queueStaleVectors).forkScoped
       _       <- thumbnailWorker.forkScoped
+      _       <- pictureWorker.forkScoped
       _       <- vectorWorker.forkScoped
     } yield ()
 
@@ -349,6 +403,9 @@ class Pipeline(
       pending   <- vectors.size
       available <- embeddings.isAvailable
       count     <- embeddings.count.orElseSucceed(0L)
+      unread    <- pictures.size
+      vision    <- imageTexts.isAvailable
+      read      <- imageTexts.count.orElseSucceed(0L)
       error     <- lastError.get
       sources    = roots.map(root => SourceInfo(root.name, root.path.toString, Sources.openRepository(root.path).map(_.close()).isDefined, decks.count(_.source == root.name)))
     } yield PipelineStatus(
@@ -364,25 +421,32 @@ class Pipeline(
       embeddingsAvailable = available,
       embeddingsModel = embeddings.model,
       vectors = count,
+      imageTextsPending = unread,
+      imageTextsEnabled = imageTexts.enabled,
+      imageTextsAvailable = vision,
+      imageTextsModel = imageTexts.model,
+      picturesRead = read,
       browserAvailable = renderer.available,
       lastError = error
     )
 }
 
 object Pipeline {
-  val layer: ZLayer[AppConfig & Store & WordIndex & Embeddings & Renderer & Themes, Nothing, Pipeline] =
+  val layer: ZLayer[AppConfig & Store & WordIndex & Embeddings & ImageTexts & Renderer & Themes, Nothing, Pipeline] =
     ZLayer.fromZIO(for {
       config      <- ZIO.service[AppConfig]
       store       <- ZIO.service[Store]
       words       <- ZIO.service[WordIndex]
       embeddings  <- ZIO.service[Embeddings]
+      imageTexts  <- ZIO.service[ImageTexts]
       renderer    <- ZIO.service[Renderer]
       themes      <- ZIO.service[Themes]
       hub         <- Hub.sliding[AppEvent](4096)
       thumbnails  <- WorkQueue.make
       vectors     <- WorkQueue.make
+      pictures    <- WorkQueue.make
       scanState   <- Ref.make((Option.empty[Instant], 0L, 0L))
       themeStamps <- Ref.make(Map.empty[String, String])
       lastError   <- Ref.make(Option.empty[String])
-    } yield Pipeline(config, store, words, embeddings, renderer, themes, hub, thumbnails, vectors, scanState, themeStamps, lastError))
+    } yield Pipeline(config, store, words, embeddings, imageTexts, renderer, themes, hub, thumbnails, vectors, pictures, scanState, themeStamps, lastError))
 }

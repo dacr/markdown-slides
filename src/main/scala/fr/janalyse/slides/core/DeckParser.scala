@@ -14,7 +14,7 @@ import scala.util.matching.Regex
 object DeckParser {
 
   /** Bumped when the parsing changes : the decks are read again. */
-  val Version = 3
+  val Version = 4
 
   /** @param stacks the slides, by horizontal position then vertical position */
   case class Parsed(frontMatter: Map[String, String], stacks: List[List[Slide]], title: String, subtitle: String) {
@@ -28,6 +28,10 @@ object DeckParser {
   private val FrontMatterKey = """^([A-Za-z0-9_.-]+)\s*:\s*(.*)$""".r
   private val DatePrefix     = """^(\d{4})-(\d{2})(?:-(\d{2}))?(?:[-_ ].*)?$""".r
   private val YearPrefix     = """^((?:19|20)\d{2})(?:[-_ ](?!\d{2}(?:[-_ ]|$)).*)?$""".r
+  // ![alt](path "title"), or ![alt](<path with spaces>)
+  private val MarkdownImage  = """!\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+["'(][^)]*)?\)""".r
+  private val HtmlImage      = """(?i)<img\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']""".r
+  private val BackgroundImg  = """(?i)\bdata-background(?:-image)?\s*=\s*["']([^"']+)["']""".r
 
   def parse(source: String, fallbackTitle: String): Parsed = {
     val text               = source.stripPrefix("﻿").replace("\r\n", "\n").replace('\r', '\n')
@@ -164,8 +168,25 @@ object DeckParser {
       }
     val markdown = content.replaceAll("""^\n+""", "").replaceAll("""\s+$""", "")
     val title    = headings(markdown).headOption.getOrElse(firstLine(markdown))
-    Slide(h, v, markdown, notes, attributes, title, plainText(markdown))
+    Slide(h, v, markdown, notes, attributes, title, plainText(markdown), images(markdown, attributes))
   }
+
+  /** The pictures a slide shows, as written : its markdown and html images outside the code blocks, and its background image (a `data-background` that is not a color). */
+  def images(markdown: String, attributes: String): List[String] = {
+    val found = scala.collection.mutable.LinkedHashSet.empty[String]
+    withFences(markdown.replaceAll("""(?s)<!--.*?-->""", " ").split("\n", -1)) { (line, outside) =>
+      if (outside) {
+        MarkdownImage.findAllMatchIn(line).foreach(m => found += Option(m.group(1)).getOrElse(m.group(2)).trim)
+        HtmlImage.findAllMatchIn(line).foreach(m => found += m.group(1))
+      }
+    }
+    BackgroundImg.findAllMatchIn(attributes).map(_.group(1).trim).filter(isPicture).foreach(found += _)
+    found.toList.filter(_.nonEmpty)
+  }
+
+  /** A background value naming a picture, not a color (`#fff`, `rgb(...)`, `white`) nor a gradient. */
+  private def isPicture(value: String): Boolean =
+    value.matches("""(?i).*\.(png|jpe?g|gif|bmp|webp|svg|avif|tiff?)([?#].*)?$""")
 
   /** The headings of a slide, as text. */
   def headings(markdown: String): List[String] = {

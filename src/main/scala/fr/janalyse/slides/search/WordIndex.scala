@@ -43,7 +43,8 @@ class WordIndex(writer: IndexWriter, searcherManager: SearcherManager) {
   private def text(doc: Document, field: String, value: String): Unit =
     if (value != null && value.nonEmpty) doc.add(new TextField(field, value, Field.Store.NO))
 
-  def documents(deck: Deck, content: DeckContent): List[Document] =
+  /** @param imageTexts the text read in the pictures of the slides, by position */
+  def documents(deck: Deck, content: DeckContent, imageTexts: Map[(Int, Int), String] = Map.empty): List[Document] =
     content.slides.map { slide =>
       val doc = new Document()
       doc.add(new StringField(FieldDeck, deck.id, Field.Store.YES))
@@ -53,6 +54,7 @@ class WordIndex(writer: IndexWriter, searcherManager: SearcherManager) {
       text(doc, FieldTitle, slide.title)
       text(doc, FieldDeckTitle, s"${deck.title}\n${deck.subtitle}")
       text(doc, FieldText, slide.text)
+      text(doc, FieldImages, imageTexts.getOrElse((slide.h, slide.v), ""))
       text(doc, FieldNotes, DeckParser.plainText(slide.notes))
       text(doc, FieldPath, deck.path.replaceAll("[-_./]", " "))
       deck.date.foreach(date => text(doc, FieldWhen, s"$date ${date.take(4)}"))
@@ -60,10 +62,10 @@ class WordIndex(writer: IndexWriter, searcherManager: SearcherManager) {
     }
 
   /** Replaces whatever was indexed for the deck. */
-  def index(deck: Deck, content: DeckContent): Task[Unit] =
+  def index(deck: Deck, content: DeckContent, imageTexts: Map[(Int, Int), String] = Map.empty): Task[Unit] =
     ZIO.attemptBlocking {
       writer.deleteDocuments(new Term(FieldDeck, deck.id))
-      writer.addDocuments(documents(deck, content).asJava)
+      writer.addDocuments(documents(deck, content, imageTexts).asJava)
       ()
     }
 
@@ -83,6 +85,7 @@ class WordIndex(writer: IndexWriter, searcherManager: SearcherManager) {
     FieldTitle     -> 4f,
     FieldDeckTitle -> 2f,
     FieldText      -> 1f,
+    FieldImages    -> 0.8f,
     FieldNotes     -> 0.6f,
     FieldPath      -> 1f,
     FieldWhen      -> 1f
@@ -156,6 +159,8 @@ object WordIndex {
   val FieldTitle     = "title"
   val FieldDeckTitle = "decktitle"
   val FieldText      = "text"
+  // the text read in the pictures of the slide
+  val FieldImages    = "images"
   val FieldNotes     = "notes"
   val FieldPath      = "path"
   val FieldWhen      = "when"

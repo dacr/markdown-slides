@@ -128,6 +128,34 @@ object DeckParserSpec extends ZIOSpecDefault {
       val parsed = DeckParser.parse("![](images/title.jpg)\n\n---\n\n#### Introduction\n", "2026-10-26-agentic-security-audit-rex")
       assertTrue(parsed.title == "Agentic security audit rex")
     },
+    test("lists the pictures of a slide : markdown and html images, a background image, not those of the code blocks nor a background color") {
+      val parsed = DeckParser.parse(
+        """# Architecture
+          |
+          |![the flow](images/flow.png "Flow") and <img class="w" src="captures/console.jpg">
+          |
+          |```markdown
+          |![](images/in-code.png)
+          |```
+          |
+          |---
+          |<!-- .slide: data-background-image="captures/tapir.jpg" -->
+          |![](<images/with space.png>)
+          |
+          |---
+          |<!-- .slide: data-background="#1c2430" -->
+          |no picture
+          |""".stripMargin,
+        "index.md"
+      )
+      assertTrue(
+        parsed.slides.map(_.images) == List(
+          List("images/flow.png", "captures/console.jpg"),
+          List("images/with space.png", "captures/tapir.jpg"),
+          Nil
+        )
+      )
+    },
     test("keeps the code and its language searchable") {
       val text = DeckParser.plainText("### Charts\n\n```mermaid\npie title NETFLIX\n```\n\n- **bold** and `code`")
       assertTrue(text == "Charts\nmermaid\npie title NETFLIX\nbold and code")

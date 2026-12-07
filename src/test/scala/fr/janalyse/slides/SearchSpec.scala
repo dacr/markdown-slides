@@ -43,6 +43,22 @@ object SearchSpec extends ZIOSpecDefault {
       val text  = SearchService.snippet(slide, List("reunion"))
       assertTrue(text.startsWith("…"), text.contains("réunion"), text.length < 200)
     },
+    test("finds a slide by the text read in its pictures, shown in its snippet") {
+      val (talk, content) = deck("talk.md", "# Architecture\n\n---\n\n### Flow\n\n![](images/flow.png)")
+      val read            = Map((1, 0) -> "Producteur → Topic Kafka → Consommateur")
+      ZIO.scoped {
+        for {
+          index   <- WordIndex.layer.build.map(_.get)
+          _       <- index.index(talk, content, read) *> index.refresh
+          found   <- index.search("consommateur", Set.empty, 10)
+          without <- WordIndex.layer.build.map(_.get).flatMap(other => other.index(talk, content) *> other.refresh *> other.search("consommateur", Set.empty, 10))
+        } yield assertTrue(
+          found._1.map(hit => (hit.deckId, hit.h)) == List(("talk.md", 1)),
+          without._1.isEmpty,
+          SearchService.snippet(content.slides(1), List("consommateur"), read((1, 0))).contains("Consommateur")
+        )
+      }
+    },
     test("finds slides by words, accents and case folded, typed words as prefixes") {
       val (nix, nixContent)     = deck("nix.md", "# Nix\n\n---\n\n### Réunion\n\nGénérations du système NixOS\n\n---\n\n### Other\n\nnothing")
       val (kafka, kafkaContent) = deck("kafka.md", "# Kafka basics\n\n---\n\n### Topics\n\npartitions")

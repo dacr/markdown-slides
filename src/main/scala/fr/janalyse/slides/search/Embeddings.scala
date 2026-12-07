@@ -45,8 +45,9 @@ class Embeddings(config: AppConfig, store: Store, current: Ref.Synchronized[Opti
     case other        => new RuntimeException(s"Vector index error : $other")
   }
 
-  /** What the vectors of a deck are computed from : the model and the deck content. */
-  def keyOf(deck: Deck): String = s"$model:${deck.contentHash}:${Embeddings.TextVersion}:${fr.janalyse.slides.core.DeckParser.Version}"
+  /** What the vectors of a deck are computed from : the model, the deck content and the text read in its pictures. */
+  def keyOf(deck: Deck): String =
+    s"$model:${deck.contentHash}:${Embeddings.TextVersion}:${fr.janalyse.slides.core.DeckParser.Version}:${deck.imageTextKey.getOrElse("")}"
 
   // ==================================================================================================================
   // Server
@@ -113,9 +114,10 @@ class Embeddings(config: AppConfig, store: Store, current: Ref.Synchronized[Opti
     index.collection.streamPrefixWithKeys(s"$deckId#").map(_._1).runCollect.mapError(toThrowable)
 
   /** Computes and stores the vectors of the slides of a deck, replacing the previous ones. */
-  def update(deck: Deck, content: DeckContent): Task[Unit] = {
-    val slides = content.slides.filter(slide => (slide.title + slide.text + slide.notes).trim.length > 2)
-    val texts  = slides.map(slide => Embeddings.slideText(deck, slide))
+  def update(deck: Deck, content: DeckContent, imageTexts: Map[(Int, Int), String] = Map.empty): Task[Unit] = {
+    def imageText(slide: Slide) = imageTexts.getOrElse((slide.h, slide.v), "")
+    val slides                  = content.slides.filter(slide => (slide.title + slide.text + slide.notes + imageText(slide)).trim.length > 2)
+    val texts                   = slides.map(slide => Embeddings.slideText(deck, slide, imageText(slide)))
     for {
       vectors <- ZIO.foreach(texts.grouped(settings.batchSize.max(1)).toList)(embed).map(_.flatten)
       _       <- ZIO.foreachDiscard(vectors.headOption) { first =>
@@ -156,13 +158,19 @@ class Embeddings(config: AppConfig, store: Store, current: Ref.Synchronized[Opti
 object Embeddings {
 
   /** Bumped when the embedded text changes : the vectors are computed again. */
-  val TextVersion = "1"
+  val TextVersion = "2"
 
-  def digest(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8")).map("%02x".format(_)).mkString
+  def digest(text: String): String = digest(text.getBytes("UTF-8"))
 
-  /** The text a slide is embedded from : where it is, its title, its text and its notes. */
-  def slideText(deck: Deck, slide: Slide): String =
-    List(s"${deck.title} › ${slide.title}", slide.text, fr.janalyse.slides.core.DeckParser.plainText(slide.notes)).map(_.trim).filter(_.nonEmpty).mkString("\n").take(2000)
+  def digest(bytes: Array[Byte]): String = MessageDigest.getInstance("SHA-256").digest(bytes).map("%02x".format(_)).mkString
+
+  /** The text a slide is embedded from : where it is, its title, its text, the text read in its pictures and its notes. */
+  def slideText(deck: Deck, slide: Slide, imageText: String = ""): String =
+    List(s"${deck.title} › ${slide.title}", slide.text, imageText, fr.janalyse.slides.core.DeckParser.plainText(slide.notes))
+      .map(_.trim)
+      .filter(_.nonEmpty)
+      .mkString("\n")
+      .take(3000)
 
   /** Instruction aware models (Qwen3 embeddings, the e5 and gte instruct ones) compare a query better to passages when told the task. */
   def queryText(model: String, query: String): String =

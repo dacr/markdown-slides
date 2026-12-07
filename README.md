@@ -2,7 +2,8 @@
 
 A local web application for presentations written in markdown, compatible with
 [reveal-md](https://github.com/webpro/reveal-md) : it watches the presentation directories, lists every presentation
-with its thumbnail, searches them by words and by meaning, plays them with a reveal.js like player and speaker view,
+with its thumbnail, searches them by words and by meaning (the text of their pictures too, read by a vision model),
+plays them with a reveal.js like player and speaker view,
 exports them as PDF, and lets participants follow a talk live from their own devices.
 
 ![The library](examples/2026-10-29-markdown-slides/captures/library.png)
@@ -57,6 +58,9 @@ Every setting of [application.conf](src/main/resources/application.conf) can be 
 | `MARKDOWN_SLIDES_EMBEDDINGS_API_KEY`      |                                          | when the embeddings server needs one                                |
 | `MARKDOWN_SLIDES_EMBEDDINGS_USERNAME`     |                                          | basic authentication, used instead of the API key when given        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD`     |                                          | its password                                                        |
+| `MARKDOWN_SLIDES_VISION_BASE_URL`         | `http://127.0.0.1:8081`                  | OpenAI compatible chat server with a vision model, reads the pictures |
+| `MARKDOWN_SLIDES_VISION_MODEL`            | `local-vision-chat`                      | empty : the text of the pictures is not read                        |
+| `MARKDOWN_SLIDES_VISION_API_KEY`          |                                          | its API key, `..._USERNAME` and `..._PASSWORD` as for the embeddings |
 | `MARKDOWN_SLIDES_PIN_MAX_FAILURES`        | `5`                                      | wrong PIN codes in a row before the attempts are refused for a while |
 | `MARKDOWN_SLIDES_PIN_LOCKOUT_MINUTES`     | `15`                                     | how long they are then refused                                      |
 | `MARKDOWN_SLIDES_PIN_ATTEMPTS_PER_MINUTE` | `10`                                     | PIN code attempts accepted in a minute, right or wrong              |
