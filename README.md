@@ -53,7 +53,7 @@ Every setting of [application.conf](src/main/resources/application.conf) can be 
 | `MARKDOWN_SLIDES_BROWSER`                 | `google-chrome`                          | headless browser drawing the thumbnails and printing the PDF        |
 | `MARKDOWN_SLIDES_PDF_AUTHOR`              |                                          | written in the PDF exports                                          |
 | `MARKDOWN_SLIDES_EMBEDDINGS_BASE_URL`     | `http://127.0.0.1:8081`                  | any OpenAI compatible embeddings server                             |
-| `MARKDOWN_SLIDES_EMBEDDINGS_MODEL`        | `qwen3-embedding-0.6b`                   | empty : search by words only                                        |
+| `MARKDOWN_SLIDES_EMBEDDINGS_MODEL`        | `qwen3-embedding-4b`                     | empty : search by words only                                        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_API_KEY`      |                                          | when the embeddings server needs one                                |
 | `MARKDOWN_SLIDES_EMBEDDINGS_USERNAME`     |                                          | basic authentication, used instead of the API key when given        |
 | `MARKDOWN_SLIDES_EMBEDDINGS_PASSWORD`     |                                          | its password                                                        |

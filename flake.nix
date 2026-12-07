@@ -218,7 +218,7 @@
           model = lib.mkOption {
             type = lib.types.str;
             description = "Embeddings model; empty : search by words only";
-            default = "qwen3-embedding-0.6b";
+            default = "qwen3-embedding-4b";
           };
         };
         environmentFile = lib.mkOption {
