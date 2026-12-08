@@ -69,6 +69,7 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     "css"   -> MediaType.text.css,
     "svg"   -> MediaType.image.`svg+xml`,
     "png"   -> MediaType.image.png,
+    "ico"   -> MediaType.forContentType("image/x-icon").getOrElse(MediaType.application.`octet-stream`),
     "json"  -> MediaType.application.json,
     "woff"  -> MediaType.forContentType("font/woff").getOrElse(MediaType.application.`octet-stream`),
     "woff2" -> MediaType.forContentType("font/woff2").getOrElse(MediaType.application.`octet-stream`),
@@ -353,6 +354,9 @@ class WebServer(config: AppConfig, store: Store, search: SearchService, pipeline
     Method.GET / "live" / string("room")             -> handler((_: String, _: Request) => page("player.html")),
     Method.GET / "print"                               -> handler(page("print.html")),
     Method.GET / "render"                              -> handler(page("print.html")),
+    // the icons browsers and phones ask for by themselves, at the root (make icons)
+    Method.GET / "favicon.ico"                         -> handler(classpath("web/favicon.ico", Header.CacheControl.NoCache)),
+    Method.GET / "apple-touch-icon.png"                -> handler(classpath("web/apple-touch-icon.png", Header.CacheControl.NoCache)),
     Method.GET / "assets" / string("file")             -> handler((file: String, _: Request) =>
       if (file.matches("[a-zA-Z0-9_-]+\\.(js|css|svg|png)")) classpath(s"web/$file", Header.CacheControl.NoCache) else ZIO.succeed(failure(Status.NotFound, "not found"))
     ),

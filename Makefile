@@ -6,7 +6,7 @@ JAR      := out/assembly.dest/out.jar
 JVM_OPTS := -Xms128m -Xmx2g --enable-native-access=ALL-UNNAMED --add-modules jdk.incubator.vector \
             --add-opens java.base/java.nio=ALL-UNNAMED --add-opens java.base/sun.nio.ch=ALL-UNNAMED
 
-.PHONY: all help compile test run run-examples run-shared jar run-jar open format clean status check-mill
+.PHONY: all help compile test run run-examples run-shared jar run-jar open format clean status check-mill icons
 
 all: test
 
@@ -57,6 +57,14 @@ format:
 check-mill:
 	@pinned=$$(sed -n 's#^//| mill-version: ##p' build.mill); provided=$$(mill --version 2>/dev/null | sed -n 's/^Mill Build Tool version //p'); \
 	if [ "$$pinned" = "$$provided" ]; then echo "mill $$pinned : aligned"; else echo "build.mill pins $$pinned but the flake provides $$provided"; exit 1; fi
+
+# icons              : the favicon and the home screen icon, after a change to the icon (src/main/resources/web/icon.svg)
+icons:
+	nix shell nixpkgs#librsvg nixpkgs#imagemagick -c sh -c 'set -e; cd src/main/resources/web; \
+	  rsvg-convert -w 180 -h 180 -b "#7a3510" icon.svg -o apple-touch-icon.png; \
+	  for s in 16 32 48; do rsvg-convert -w $$s -h $$s icon.svg -o /tmp/markdown-slides-icon-$$s.png; done; \
+	  magick /tmp/markdown-slides-icon-16.png /tmp/markdown-slides-icon-32.png /tmp/markdown-slides-icon-48.png favicon.ico; \
+	  rm -f /tmp/markdown-slides-icon-*.png'
 
 # clean              : remove the build outputs (not the data, in ~/.markdown-slides)
 clean:
